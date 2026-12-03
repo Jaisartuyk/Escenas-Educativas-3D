@@ -104,23 +104,27 @@ export default async function DashboardPage() {
         Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size))
       const assignmentChunks = chunkArray(assignmentIds, 50)
       
-      let allGrades: any[] = []
-      for (const chunk of assignmentChunks) {
-        const chunkGrades = await fetchAllRows(async (from, to) => {
-          const { data } = await admin
-            .from('grades')
-            .select('assignment_id, student_id')
-            .in('assignment_id', chunk)
-            .range(from, to)
-          return data
-        })
-        allGrades.push(...chunkGrades)
-      }
+      const [gradeChunkResults, enrRes] = await Promise.all([
+        Promise.all(
+          assignmentChunks.map(chunk =>
+            fetchAllRows(async (from, to) => {
+              const { data } = await admin
+                .from('grades')
+                .select('assignment_id, student_id')
+                .in('assignment_id', chunk)
+                .range(from, to)
+              return data
+            })
+          )
+        ),
+        admin
+          .from('enrollments')
+          .select('course_id, student_id')
+          .in('course_id', courseIds),
+      ])
 
-      const { data: allEnrs } = await admin
-        .from('enrollments')
-        .select('course_id, student_id')
-        .in('course_id', courseIds)
+      const allGrades: any[] = gradeChunkResults.flat()
+      const allEnrs = enrRes.data
 
       assignments.forEach((a: any) => {
         const sub     = (mySubjects || []).find((s: any) => s.id === a.subject_id)

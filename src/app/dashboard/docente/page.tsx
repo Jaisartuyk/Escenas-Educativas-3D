@@ -50,18 +50,20 @@ export default async function DocentePage() {
 
   if (subjectIds.length > 0) {
     const subjectChunks = chunkArray(subjectIds, 50)
-    for (const chunk of subjectChunks) {
-      const chunkAssignments = await fetchAllRows(async (from, to) => {
-        const { data } = await admin
-          .from('assignments')
-          .select('id, subject_id, title, description, start_date, due_date, due_time, trimestre, parcial, category_id, attachment_urls, is_locked, created_at, updated_at')
-          .in('subject_id', chunk)
-          .order('created_at', { ascending: false })
-          .range(from, to)
-        return data
-      })
-      assignments.push(...chunkAssignments)
-    }
+    const assignChunkResults = await Promise.all(
+      subjectChunks.map(chunk =>
+        fetchAllRows(async (from, to) => {
+          const { data } = await admin
+            .from('assignments')
+            .select('id, subject_id, title, description, start_date, due_date, due_time, trimestre, parcial, category_id, attachment_urls, is_locked, created_at, updated_at')
+            .in('subject_id', chunk)
+            .order('created_at', { ascending: false })
+            .range(from, to)
+          return data
+        })
+      )
+    )
+    assignments = assignChunkResults.flat()
   }
 
   // ── Calificaciones de esas tareas ────────────────────────────────────────
@@ -70,17 +72,19 @@ export default async function DocentePage() {
 
   if (assignmentIds.length > 0) {
     const assignmentChunks = chunkArray(assignmentIds, 50)
-    for (const chunk of assignmentChunks) {
-      const chunkGrades = await fetchAllRows(async (from, to) => {
-        const { data } = await admin
-          .from('grades')
-          .select('*')
-          .in('assignment_id', chunk)
-          .range(from, to)
-        return data
-      })
-      grades.push(...chunkGrades)
-    }
+    const gradeChunkResults = await Promise.all(
+      assignmentChunks.map(chunk =>
+        fetchAllRows(async (from, to) => {
+          const { data } = await admin
+            .from('grades')
+            .select('*')
+            .in('assignment_id', chunk)
+            .range(from, to)
+          return data
+        })
+      )
+    )
+    grades = gradeChunkResults.flat()
   }
 
   // ── Categorías de calificación ────────────────────────────────────────────

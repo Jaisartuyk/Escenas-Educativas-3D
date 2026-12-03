@@ -116,17 +116,19 @@ export default async function NotasPage({
 
   if (subjectIds.length > 0) {
     const subjectChunks = chunkArray(subjectIds, 50)
-    for (const chunk of subjectChunks) {
-      const chunkAssignments = await fetchAllRows(async (from, to) => {
-        const { data } = await admin
-          .from('assignments')
-          .select('id, subject_id, title, trimestre, parcial, category_id, created_at')
-          .in('subject_id', chunk)
-          .range(from, to)
-        return data
-      })
-      assignments.push(...chunkAssignments)
-    }
+    const assignChunkResults = await Promise.all(
+      subjectChunks.map(chunk =>
+        fetchAllRows(async (from, to) => {
+          const { data } = await admin
+            .from('assignments')
+            .select('id, subject_id, title, trimestre, parcial, category_id, created_at')
+            .in('subject_id', chunk)
+            .range(from, to)
+          return data
+        })
+      )
+    )
+    assignments = assignChunkResults.flat()
   }
 
   // Calificaciones del estudiante sobre sus assignments
@@ -134,14 +136,17 @@ export default async function NotasPage({
   const assignmentIds = assignments.map((a: any) => a.id)
   if (assignmentIds.length > 0) {
     const assignmentChunks = chunkArray(assignmentIds, 50)
-    
-    for (const chunk of assignmentChunks) {
-      const { data: g } = await admin
-        .from('grades')
-        .select('assignment_id, student_id, score')
-        .eq('student_id', effectiveStudentId)
-        .in('assignment_id', chunk)
-      if (g) myGrades.push(...g)
+    const gradeResults = await Promise.all(
+      assignmentChunks.map(chunk =>
+        admin
+          .from('grades')
+          .select('assignment_id, student_id, score')
+          .eq('student_id', effectiveStudentId)
+          .in('assignment_id', chunk)
+      )
+    )
+    for (const res of gradeResults) {
+      if (res.data) myGrades.push(...res.data)
     }
   }
 
