@@ -54,59 +54,71 @@ export default async function AsistenciasPage() {
 
     if (tutoredCourseIds.length > 0) {
       const courseChunks = chunkArray(tutoredCourseIds, 50)
-      for (const cChunk of courseChunks) {
-        const { data: eData } = await admin
-          .from('enrollments')
-          .select('*, student:profiles(id, full_name, email)')
-          .in('course_id', cChunk)
-        if (eData) enrollmentsRes.push(...eData)
+      const enrollResults = await Promise.all(
+        courseChunks.map(cChunk =>
+          admin
+            .from('enrollments')
+            .select('*, student:profiles(id, full_name, email)')
+            .in('course_id', cChunk)
+        )
+      )
+      for (const res of enrollResults) {
+        if (res.data) enrollmentsRes.push(...res.data)
       }
 
       const studentIds = Array.from(new Set(enrollmentsRes.map(e => e.student_id).filter(Boolean)))
       if (studentIds.length > 0) {
         const studentChunks = chunkArray(studentIds, 50)
 
-        // Traer todas las asistencias chunked por student_id sin límites ni truncamiento
-        for (const sChunk of studentChunks) {
-          const attChunk = await fetchAllRows(async (from, to) => {
-            const { data } = await admin
-              .from('attendance')
-              .select('id, student_id, status, date, justification_status, justification_text')
-              .in('student_id', sChunk)
-              .order('date', { ascending: false })
-              .range(from, to)
-            return data
-          })
-          if (attChunk) attendanceGlobal.push(...attChunk)
-        }
+        // Traer todas las asistencias y justificaciones en paralelo por bloques sin límites ni truncamiento
+        const [attChunks, justChunks] = await Promise.all([
+          Promise.all(
+            studentChunks.map(sChunk =>
+              fetchAllRows(async (from, to) => {
+                const { data } = await admin
+                  .from('attendance')
+                  .select('id, student_id, status, date, justification_status, justification_text')
+                  .in('student_id', sChunk)
+                  .order('date', { ascending: false })
+                  .range(from, to)
+                return data
+              })
+            )
+          ),
+          Promise.all(
+            studentChunks.map(sChunk =>
+              fetchAllRows(async (from, to) => {
+                const { data } = await admin
+                  .from('attendance')
+                  .select('id, student_id, subject_id, status, date, justification_status, justification_text, justification_file_url')
+                  .in('student_id', sChunk)
+                  .not('justification_status', 'is', null)
+                  .order('date', { ascending: false })
+                  .range(from, to)
+                return data
+              })
+            )
+          ),
+        ])
 
-        // Traer justificaciones de los estudiantes tutorados (con nombre + materia)
-        let rawJustifications: any[] = []
-        for (const sChunk of studentChunks) {
-          const justChunk = await fetchAllRows(async (from, to) => {
-            const { data } = await admin
-              .from('attendance')
-              .select('id, student_id, subject_id, status, date, justification_status, justification_text, justification_file_url')
-              .in('student_id', sChunk)
-              .not('justification_status', 'is', null)
-              .order('date', { ascending: false })
-              .range(from, to)
-            return data
-          })
-          if (justChunk) rawJustifications.push(...justChunk)
-        }
+        attendanceGlobal = attChunks.flat()
+        const rawJustifications: any[] = justChunks.flat()
 
         // Enriquecer con nombre del estudiante + nombre de la materia
         const subjIds = Array.from(new Set(rawJustifications.map((j: any) => j.subject_id).filter(Boolean)))
         let subjMap = new Map<string, string>()
         if (subjIds.length > 0) {
           const subjChunks = chunkArray(subjIds, 50)
-          for (const sjChunk of subjChunks) {
-            const { data: subj } = await admin
-              .from('subjects')
-              .select('id, name')
-              .in('id', sjChunk)
-            for (const s of subj || []) {
+          const subjResults = await Promise.all(
+            subjChunks.map(sjChunk =>
+              admin
+                .from('subjects')
+                .select('id, name')
+                .in('id', sjChunk)
+            )
+          )
+          for (const res of subjResults) {
+            for (const s of res.data || []) {
               subjMap.set(s.id as string, (s.name as string) || '')
             }
           }

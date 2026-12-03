@@ -126,32 +126,36 @@ export default async function LibretasPage({
       Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size))
       
     const subjectChunks = chunkArray(subjectIds, 50)
-    for (const chunk of subjectChunks) {
-      const chunkAssignments = await fetchAllRows(async (from, to) => {
-        const { data } = await admin
-          .from('assignments')
-          .select('id, subject_id, title, trimestre, parcial, category_id, created_at')
-          .in('subject_id', chunk)
-          .range(from, to)
-        return data
-      })
-      assignments.push(...chunkAssignments)
-    }
+    const assignChunkResults = await Promise.all(
+      subjectChunks.map(chunk =>
+        fetchAllRows(async (from, to) => {
+          const { data } = await admin
+            .from('assignments')
+            .select('id, subject_id, title, trimestre, parcial, category_id, created_at')
+            .in('subject_id', chunk)
+            .range(from, to)
+          return data
+        })
+      )
+    )
+    assignments = assignChunkResults.flat()
 
     if (assignments.length > 0) {
       const assignmentIds = assignments.map((a: any) => a.id)
       const assignmentChunks = chunkArray(assignmentIds, 50)
-      for (const chunk of assignmentChunks) {
-        const chunkGrades = await fetchAllRows(async (from, to) => {
-          const { data } = await admin
-            .from('grades')
-            .select('assignment_id, student_id, score')
-            .in('assignment_id', chunk)
-            .range(from, to)
-          return data
-        })
-        grades.push(...chunkGrades)
-      }
+      const gradeChunkResults = await Promise.all(
+        assignmentChunks.map(chunk =>
+          fetchAllRows(async (from, to) => {
+            const { data } = await admin
+              .from('grades')
+              .select('assignment_id, student_id, score')
+              .in('assignment_id', chunk)
+              .range(from, to)
+            return data
+          })
+        )
+      )
+      grades = gradeChunkResults.flat()
     }
   }
 

@@ -34,30 +34,37 @@ export default async function DashboardLayout({ children }: { children: React.Re
     .eq('id', user!.id)
     .single()
 
-  let hasParentLinks = false
-  if (profile?.id) {
-    const { data: parentLinks } = await (admin as any)
-      .from('parent_links')
-      .select('id')
-      .eq('parent_id', profile.id)
-      .limit(1)
-    hasParentLinks = (parentLinks || []).length > 0
-  }
-
   const isPlannerSolo     = profile?.plan === 'planner_solo'
   const isMissingInstitution = !profile?.institution_id && !isPlannerSolo
   const isHorariosOnly = profile?.role === 'horarios_only'
 
-  // ── Fetch Institution Data ──────────────────────────────────────────────────
-  let institution = null
-  if (profile?.institution_id) {
-    const { data } = await (admin as any)
-      .from('institutions')
-      .select('name, settings, planner_ia_enabled')
-      .eq('id', profile.institution_id)
-      .single()
-    institution = data
-  }
+  // ── Fetch Parent Links, Institution & Academic Years in parallel ────────────
+  const [parentLinksRes, institutionRes, yearsRes] = await Promise.all([
+    profile?.id
+      ? (admin as any)
+          .from('parent_links')
+          .select('id')
+          .eq('parent_id', profile.id)
+          .limit(1)
+      : Promise.resolve({ data: null }),
+    profile?.institution_id
+      ? (admin as any)
+          .from('institutions')
+          .select('name, planner_ia_enabled')
+          .eq('id', profile.institution_id)
+          .single()
+      : Promise.resolve({ data: null }),
+    profile?.institution_id
+      ? (admin as any)
+          .from('academic_years')
+          .select('*')
+          .eq('institution_id', profile.institution_id)
+          .order('label', { ascending: false })
+      : Promise.resolve({ data: null }),
+  ])
+
+  const hasParentLinks = (parentLinksRes?.data || []).length > 0
+  const institution = institutionRes?.data || null
 
   // Regla efectiva: el docente institucional ve Planificador IA y Biblioteca
   // solo si su institución contrató el servicio Y el SuperAdmin lo habilitó
@@ -66,19 +73,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
     ? true
     : !!(institution?.planner_ia_enabled && profile?.planner_ia_enabled)
 
-  // ── Fetch Academic Years (solo si tiene institución) ────────────────────────
-  let academicYears: AcademicYear[] = []
+  // ── Resolve Academic Years ──────────────────────────────────────────────────
+  const academicYears: AcademicYear[] = (yearsRes?.data || []) as AcademicYear[]
   let currentYearId: string | null  = null
   let viewingYearId: string | null  = null
 
   if (profile?.institution_id) {
-    const { data: yearsData } = await (admin as any)
-      .from('academic_years')
-      .select('*')
-      .eq('institution_id', profile.institution_id)
-      .order('label', { ascending: false })
-
-    academicYears = (yearsData || []) as AcademicYear[]
     const current = academicYears.find(y => y.is_current)
     currentYearId = current?.id || null
 
